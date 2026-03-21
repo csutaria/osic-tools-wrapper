@@ -1,0 +1,3 @@
+#!/bin/sh
+tool=$(basename "$0")
+exec osic __shim "$tool" "$@"
