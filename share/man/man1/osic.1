@@ -1,0 +1,100 @@
+.TH OSIC 1 "March 2026" "osic-wrapper" "User Commands"
+.SH NAME
+osic \- host-native wrapper for IIC-OSIC-TOOLS on macOS
+.SH SYNOPSIS
+.B osic
+.I command
+[\fIoptions\fR]
+.SH DESCRIPTION
+.B osic
+keeps a detached IIC-OSIC-TOOLS container per project root and forwards selected
+commands through Docker so host-native shells and editors can be used directly on macOS.
+Interactive CLI tools stay in the invoking terminal. GUI tools launch through XQuartz on demand.
+.SH COMMANDS
+.TP
+.B doctor
+Inspect project resolution, Docker state, and GUI prerequisites.
+.TP
+.B up
+Start or reuse the detached project container for the current project root.
+.TP
+.B down
+Stop the current project container. Use
+.B --all
+to stop all managed project containers.
+.TP
+.B ps
+List managed projects and their current container status.
+.TP
+.B activate
+Print shell code for in-place activation, intended for
+.B eval "$(osic activate)" .
+.TP
+.B deactivate
+Print shell code that removes the current activation.
+.TP
+.B enter
+Open a new local zsh with osic shims active for the current project.
+.TP
+.B shell
+Open an interactive shell directly inside the current project container.
+.TP
+.B term
+Open a new macOS Terminal window and run
+.B osic enter
+there for the current project.
+.TP
+.B help
+Show top-level help or command-specific help.
+.TP
+.B man
+Open the bundled man page, or print its path with
+.B --path .
+.TP
+.B completion
+Print the bundled completion script for
+.B zsh
+or
+.B bash ,
+or print its file path with
+.B --path .
+.SH ROOT RESOLUTION
+The project root is resolved in this order:
+.IP "1." 4
+Explicit
+.B --root
+or
+.B --shared-root
+argument.
+.IP "2." 4
+Deepest managed root that already contains the current directory.
+.IP "3." 4
+Git top-level if the current directory is inside a repository.
+.IP "4." 4
+Nearest ancestor containing
+.B .designinit .
+.IP "5." 4
+Current directory.
+.SH FILES
+.TP
+.I ~/.config/osic-wrapper/config.toml
+Optional configuration file.
+.TP
+.I ~/.local/state/osic-wrapper
+Default state directory for registry data and generated fallback
+.B .designinit
+files.
+.TP
+.I share/zsh/site-functions/_osic
+Bundled zsh completion definition.
+.TP
+.I share/bash-completion/completions/osic
+Bundled bash completion definition.
+.SH EXAMPLES
+.nf
+osic up
+osic enter
+osic help enter
+osic completion zsh
+eval "$(osic activate)"
+.fi

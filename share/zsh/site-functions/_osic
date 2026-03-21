@@ -1,0 +1,57 @@
+#compdef osic
+
+local -a _osic_commands
+_osic_commands=(
+  'doctor:Inspect project resolution, Docker state, and GUI prerequisites'
+  'up:Start or reuse the detached project container'
+  'down:Stop the current project container or all managed containers'
+  'ps:List managed projects and their container status'
+  'activate:Print shell code to activate the current shell in-place'
+  'deactivate:Print shell code that removes the current activation'
+  'enter:Open a new local zsh with osic shims active for this project'
+  'shell:Open an interactive shell directly inside the project container'
+  'term:Open a new macOS Terminal window and enter the activated shell there'
+  'help:Show top-level or per-command help text'
+  'man:Open the bundled man page or print its path'
+  'completion:Print shell completion scripts for bash or zsh'
+)
+
+local context state line
+typeset -A opt_args
+
+_arguments -C \
+  '1:command:->command' \
+  '*::arg:->args'
+
+case $state in
+  command)
+    _describe -t commands 'osic command' _osic_commands
+    return
+    ;;
+  args)
+    case $words[2] in
+      doctor|up|activate|enter|shell|term)
+        _arguments \
+          '--root[override project root detection for this invocation]:root:_files -/' \
+          '--shared-root[force multiple directories to reuse a single shared root]:shared root:_files -/'
+        ;;
+      down)
+        _arguments \
+          '--all[stop every managed project container]' \
+          '--root[override project root detection for this invocation]:root:_files -/' \
+          '--shared-root[force multiple directories to reuse a single shared root]:shared root:_files -/'
+        ;;
+      help)
+        _values 'topic' doctor up down ps activate deactivate enter shell term help man completion
+        ;;
+      man)
+        _arguments '--path[print the bundled man page path instead of opening it]'
+        ;;
+      completion)
+        _arguments \
+          '--path[print the completion file path instead of its contents]' \
+          '1:shell:(bash zsh)'
+        ;;
+    esac
+    ;;
+esac

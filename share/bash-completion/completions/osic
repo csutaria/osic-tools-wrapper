@@ -1,0 +1,42 @@
+_osic_completion() {
+  local cur prev
+  COMPREPLY=()
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD-1]}"
+
+  local commands="doctor up down ps activate deactivate enter shell term help man completion"
+
+  if [[ $COMP_CWORD -eq 1 ]]; then
+    COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+    return 0
+  fi
+
+  if [[ "$prev" == "--root" || "$prev" == "--shared-root" ]]; then
+    COMPREPLY=( $(compgen -d -- "$cur") )
+    return 0
+  fi
+
+  case "${COMP_WORDS[1]}" in
+    doctor|up|activate|enter|shell|term)
+      COMPREPLY=( $(compgen -W "--root --shared-root" -- "$cur") )
+      ;;
+    down)
+      COMPREPLY=( $(compgen -W "--all --root --shared-root" -- "$cur") )
+      ;;
+    help)
+      COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+      ;;
+    man)
+      COMPREPLY=( $(compgen -W "--path" -- "$cur") )
+      ;;
+    completion)
+      if [[ "$prev" == "completion" ]]; then
+        COMPREPLY=( $(compgen -W "bash zsh" -- "$cur") )
+      else
+        COMPREPLY=( $(compgen -W "--path" -- "$cur") )
+      fi
+      ;;
+  esac
+}
+
+complete -F _osic_completion osic

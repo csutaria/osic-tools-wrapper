@@ -22,6 +22,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 OSIC_BIN = REPO_ROOT / "bin" / "osic"
 SHIMS_DIR = REPO_ROOT / "src" / "osic_wrapper" / "shims"
 SKY130_TEMPLATE = REPO_ROOT / "src" / "osic_wrapper" / "templates" / "designinit_sky130.sh"
+MAN_PAGE = REPO_ROOT / "share" / "man" / "man1" / "osic.1"
+ZSH_COMPLETION = REPO_ROOT / "share" / "zsh" / "site-functions" / "_osic"
+BASH_COMPLETION = REPO_ROOT / "share" / "bash-completion" / "completions" / "osic"
 
 DEFAULT_IMAGE = "hpretl/iic-osic-tools:latest"
 DEFAULT_STATE_ROOT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "osic-wrapper"
@@ -64,6 +67,60 @@ HEADLESS_MAKE_TARGETS = {
     "help",
     "doctor",
 }
+COMMAND_ORDER = [
+    "doctor",
+    "up",
+    "down",
+    "ps",
+    "activate",
+    "deactivate",
+    "enter",
+    "shell",
+    "term",
+    "help",
+    "man",
+    "completion",
+]
+COMMAND_HELP = {
+    "doctor": "Inspect project resolution, Docker state, and GUI prerequisites.",
+    "up": "Start or reuse the detached project container.",
+    "down": "Stop the current project container or all managed containers.",
+    "ps": "List managed projects and their container status.",
+    "activate": "Print shell code to activate the current shell in-place.",
+    "deactivate": "Print shell code that removes the current activation.",
+    "enter": "Open a new local zsh with osic shims active for this project.",
+    "shell": "Open an interactive shell directly inside the project container.",
+    "term": "Open a new macOS Terminal window and enter the activated shell there.",
+    "help": "Show top-level or per-command help text.",
+    "man": "Open the bundled man page or print its path.",
+    "completion": "Print shell completion scripts for bash or zsh.",
+}
+ROOT_HELP = "Override project root detection for this invocation."
+SHARED_ROOT_HELP = "Force multiple directories to reuse a single shared root."
+GLOBAL_EPILOG = textwrap.dedent(
+    """\
+    Examples:
+      osic up
+      osic enter
+      osic help enter
+      osic completion zsh
+      eval "$(osic activate)"
+    """
+)
+COMMAND_EPILOG = {
+    "doctor": "Example:\n  osic doctor",
+    "up": "Examples:\n  osic up\n  osic up --shared-root ~/eda/course-work",
+    "down": "Examples:\n  osic down\n  osic down --all",
+    "ps": "Example:\n  osic ps",
+    "activate": "Example:\n  eval \"$(osic activate)\"",
+    "deactivate": "Example:\n  eval \"$(osic deactivate)\"",
+    "enter": "Example:\n  osic enter",
+    "shell": "Example:\n  osic shell",
+    "term": "Example:\n  osic term",
+    "help": "Examples:\n  osic help\n  osic help enter",
+    "man": "Examples:\n  osic man\n  osic man --path",
+    "completion": "Examples:\n  osic completion zsh\n  osic completion bash --path",
+}
 
 
 class OsicError(RuntimeError):
@@ -72,6 +129,14 @@ class OsicError(RuntimeError):
 
 def shell_quote(value: str) -> str:
     return shlex.quote(value)
+
+
+def completion_path(shell: str) -> Path:
+    if shell == "zsh":
+        return ZSH_COMPLETION
+    if shell == "bash":
+        return BASH_COMPLETION
+    raise OsicError(f"Unsupported completion shell: {shell}")
 
 
 def state_dir() -> Path:
@@ -723,6 +788,40 @@ def cmd_term(args: argparse.Namespace) -> int:
     return subprocess.run(["osascript", "-e", osa], check=False).returncode
 
 
+def cmd_help(args: argparse.Namespace) -> int:
+    if args.topic is None:
+        args._parser.print_help()
+        return 0
+
+    target = args._command_parsers.get(args.topic)
+    if target is None:
+        raise OsicError(f"Unknown help topic: {args.topic}")
+    target.print_help()
+    return 0
+
+
+def cmd_man(args: argparse.Namespace) -> int:
+    if args.path:
+        print(MAN_PAGE)
+        return 0
+
+    if shutil.which("man") and sys.stdout.isatty():
+        return subprocess.run(["man", str(MAN_PAGE)], check=False).returncode
+
+    print(MAN_PAGE)
+    return 0
+
+
+def cmd_completion(args: argparse.Namespace) -> int:
+    path = completion_path(args.shell)
+    if args.path:
+        print(path)
+        return 0
+
+    print(path.read_text(encoding="utf-8"), end="")
+    return 0
+
+
 def cmd_shim(args: argparse.Namespace) -> int:
     if not args.tool:
         raise OsicError("No shim tool name provided.")
@@ -732,64 +831,106 @@ def cmd_shim(args: argparse.Namespace) -> int:
     return subprocess.run(cmd, check=False).returncode
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="osic")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+    parser = argparse.ArgumentParser(
+        prog="osic",
+        description="Host-native wrapper for IIC-OSIC-TOOLS on macOS.",
+        epilog=GLOBAL_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True, metavar="command")
+    command_parsers: dict[str, argparse.ArgumentParser] = {}
+
+    def add_command(
+        name: str,
+        *,
+        help_text: str | None = None,
+        description: str | None = None,
+        epilog: str | None = None,
+        hidden: bool = False,
+    ) -> argparse.ArgumentParser:
+        cmd_parser = subparsers.add_parser(
+            name,
+            help=argparse.SUPPRESS if hidden else (help_text or COMMAND_HELP.get(name, "")),
+            description=description or COMMAND_HELP.get(name, ""),
+            epilog=epilog or COMMAND_EPILOG.get(name),
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
+        command_parsers[name] = cmd_parser
+        return cmd_parser
 
     def add_root_options(subparser: argparse.ArgumentParser) -> None:
-        subparser.add_argument("--root")
-        subparser.add_argument("--shared-root")
+        subparser.add_argument("--root", help=ROOT_HELP)
+        subparser.add_argument("--shared-root", help=SHARED_ROOT_HELP)
 
-    doctor = subparsers.add_parser("doctor")
+    doctor = add_command("doctor")
     add_root_options(doctor)
     doctor.set_defaults(func=cmd_doctor)
 
-    up = subparsers.add_parser("up")
+    up = add_command("up")
     add_root_options(up)
     up.set_defaults(func=cmd_up)
 
-    down = subparsers.add_parser("down")
+    down = add_command("down")
     add_root_options(down)
-    down.add_argument("--all", action="store_true")
+    down.add_argument("--all", action="store_true", help="Stop every managed project container.")
     down.set_defaults(func=cmd_down)
 
-    ps = subparsers.add_parser("ps")
+    ps = add_command("ps")
     ps.set_defaults(func=cmd_ps)
 
-    activate = subparsers.add_parser("activate")
+    activate = add_command("activate")
     add_root_options(activate)
     activate.set_defaults(func=cmd_activate)
 
-    deactivate = subparsers.add_parser("deactivate")
+    deactivate = add_command("deactivate")
     deactivate.set_defaults(func=cmd_deactivate)
 
-    internal_deactivate = subparsers.add_parser("__deactivate_env")
-    internal_deactivate.set_defaults(func=cmd__deactivate_env)
-
-    enter = subparsers.add_parser("enter")
+    enter = add_command("enter")
     add_root_options(enter)
     enter.set_defaults(func=cmd_enter)
 
-    shell = subparsers.add_parser("shell")
+    shell = add_command("shell")
     add_root_options(shell)
     shell.set_defaults(func=cmd_shell)
 
-    term = subparsers.add_parser("term")
+    term = add_command("term")
     add_root_options(term)
     term.set_defaults(func=cmd_term)
 
-    shim = subparsers.add_parser("__shim")
-    add_root_options(shim)
-    shim.add_argument("tool")
-    shim.add_argument("argv", nargs=argparse.REMAINDER)
-    shim.set_defaults(func=cmd_shim)
+    help_cmd = add_command("help")
+    help_cmd.add_argument("topic", nargs="?", choices=COMMAND_ORDER, help="Command to describe.")
+    help_cmd.set_defaults(func=cmd_help)
 
-    return parser
+    man_cmd = add_command("man")
+    man_cmd.add_argument("--path", action="store_true", help="Print the bundled man page path instead of opening it.")
+    man_cmd.set_defaults(func=cmd_man)
+
+    completion = add_command("completion")
+    completion.add_argument("shell", choices=("bash", "zsh"), help="Shell completion format to print.")
+    completion.add_argument("--path", action="store_true", help="Print the completion file path instead of its contents.")
+    completion.set_defaults(func=cmd_completion)
+
+    if include_internal:
+        internal_deactivate = add_command("__deactivate_env", hidden=True)
+        internal_deactivate.set_defaults(func=cmd__deactivate_env)
+
+        shim = add_command("__shim", hidden=True)
+        add_root_options(shim)
+        shim.add_argument("tool")
+        shim.add_argument("argv", nargs=argparse.REMAINDER)
+        shim.set_defaults(func=cmd_shim)
+
+    return parser, command_parsers
 
 
 def main() -> int:
-    parser = build_parser()
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    include_internal = bool(argv) and argv[0].startswith("__")
+    parser, command_parsers = build_parser(include_internal=include_internal)
+    args = parser.parse_args(argv)
+    args._parser = parser
+    args._command_parsers = command_parsers
     try:
         return args.func(args)
     except OsicError as exc:
