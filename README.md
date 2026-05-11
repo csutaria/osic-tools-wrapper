@@ -1,8 +1,8 @@
-# osic-wrapper
+# osic-tools-wrapper
 
-Host-native-like wrapper for `IIC-OSIC-TOOLS` on macOS.
+Host-native-like wrapper for [`IIC-OSIC-TOOLS`](https://github.com/iic-jku/iic-osic-tools) on macOS.
 
-`osic-wrapper` is meant to hide the brittle parts of the stock `IIC-OSIC-TOOLS` macOS workflow:
+`osic-tools-wrapper` is meant to hide the brittle parts of the stock `IIC-OSIC-TOOLS` macOS workflow:
 
 - fixed `~/eda` assumptions
 - manual container lifecycle
