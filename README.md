@@ -1,6 +1,6 @@
 # osic-wrapper
 
-Host-native wrapper for `IIC-OSIC-TOOLS` on macOS.
+Host-native-like wrapper for `IIC-OSIC-TOOLS` on macOS.
 
 `osic-wrapper` is meant to hide the brittle parts of the stock `IIC-OSIC-TOOLS` macOS workflow:
 
@@ -16,6 +16,8 @@ The wrapper keeps the upstream container image, but changes how you use it:
 - explicit activation with `osic enter`
 - unchanged host-side `make` and selected EDA tool names forwarded through Docker shims
 - XQuartz only when a GUI-capable command is launched
+
+*Vibe-coded so far*
 
 ## Current status
 
@@ -94,6 +96,17 @@ The wrapper resolves the active root in this order:
 5. current directory
 
 That lets you unzip course content anywhere and still use the same wrapper flow.
+
+## Customizing the Container Image
+
+By default, the wrapper uses the upstream `hpretl/iic-osic-tools:latest` image. You can override this per-project when running `osic up`, `osic enter`, or `osic activate`:
+
+```zsh
+osic up --tag 2025.07
+osic up --image custom/my-osic-tools:experimental
+```
+
+You can also use environment variables (`OSIC_IMAGE` or `OSIC_TAG`). The wrapper will remember your choice for the project and seamlessly recreate the container if you decide to change it later.
 
 ## Main commands
 

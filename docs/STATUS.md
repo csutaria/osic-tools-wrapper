@@ -105,12 +105,10 @@ The following flows have been validated during implementation:
 - GUI launch paths are implemented but only lightly smoke-tested compared with the CLI path.
 - Completion is currently provided for `zsh` and `bash`, not `fish`.
 - The project is still macOS-first; Linux and Windows support are not the target right now.
-- There is not yet an automated test suite around root detection, shell activation, or GUI heuristics.
 - The `GUI vs headless` heuristic is intentionally simple and may need refinement as more Makefile patterns appear.
 
 ## Likely next steps
 
-- Add repeatable CLI tests for parser, root resolution, and state handling.
 - Add explicit overrides for GUI/headless command routing.
 - Improve completion coverage for command-specific options and common path arguments.
 - Add a small install helper or bootstrap script for shell integration.

@@ -14,21 +14,30 @@ import time
 from pathlib import Path
 
 try:
-    import tomllib
+    import tomllib  # type: ignore
 except ModuleNotFoundError:  # pragma: no cover
     tomllib = None
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OSIC_BIN = REPO_ROOT / "bin" / "osic"
 SHIMS_DIR = REPO_ROOT / "src" / "osic_wrapper" / "shims"
-SKY130_TEMPLATE = REPO_ROOT / "src" / "osic_wrapper" / "templates" / "designinit_sky130.sh"
+SKY130_TEMPLATE = (
+    REPO_ROOT / "src" / "osic_wrapper" / "templates" / "designinit_sky130.sh"
+)
 MAN_PAGE = REPO_ROOT / "share" / "man" / "man1" / "osic.1"
 ZSH_COMPLETION = REPO_ROOT / "share" / "zsh" / "site-functions" / "_osic"
 BASH_COMPLETION = REPO_ROOT / "share" / "bash-completion" / "completions" / "osic"
 
 DEFAULT_IMAGE = "hpretl/iic-osic-tools:latest"
-DEFAULT_STATE_ROOT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "osic-wrapper"
-DEFAULT_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "osic-wrapper" / "config.toml"
+DEFAULT_STATE_ROOT = (
+    Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
+    / "osic-wrapper"
+)
+DEFAULT_CONFIG = (
+    Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    / "osic-wrapper"
+    / "config.toml"
+)
 STATE_REGISTRY = "registry.json"
 FALLBACK_DIR = "fallbacks"
 CONTAINER_MOUNT = "/foss/designs"
@@ -112,8 +121,8 @@ COMMAND_EPILOG = {
     "up": "Examples:\n  osic up\n  osic up --shared-root ~/eda/course-work",
     "down": "Examples:\n  osic down\n  osic down --all",
     "ps": "Example:\n  osic ps",
-    "activate": "Example:\n  eval \"$(osic activate)\"",
-    "deactivate": "Example:\n  eval \"$(osic deactivate)\"",
+    "activate": 'Example:\n  eval "$(osic activate)"',
+    "deactivate": 'Example:\n  eval "$(osic deactivate)"',
     "enter": "Example:\n  osic enter",
     "shell": "Example:\n  osic shell",
     "term": "Example:\n  osic term",
@@ -214,8 +223,21 @@ def path_contains(parent: Path, child: Path) -> bool:
         return False
 
 
-def docker_image(config: dict) -> str:
-    return config.get("image", DEFAULT_IMAGE)
+def docker_image(config: dict, registry_entry: dict, args: argparse.Namespace) -> str:
+    if getattr(args, "image", None):
+        return args.image
+    if os.environ.get("OSIC_IMAGE"):
+        return os.environ["OSIC_IMAGE"]
+
+    tag = getattr(args, "tag", None) or os.environ.get("OSIC_TAG")
+    base = registry_entry.get("image") or config.get("image", DEFAULT_IMAGE)
+
+    if tag:
+        if ":" in base.split("/")[-1]:
+            return f"{base.rsplit(':', 1)[0]}:{tag}"
+        return f"{base}:{tag}"
+
+    return base
 
 
 def docker_is_running() -> bool:
@@ -249,7 +271,27 @@ def docker_container_status(container_name: str) -> str:
     return status or "missing"
 
 
-def run_checked(cmd: list[str], *, capture_output: bool = False, text: bool = True) -> subprocess.CompletedProcess:
+def docker_container_image(container_name: str) -> str | None:
+    result = subprocess.run(
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{.Config.Image}}",
+            container_name,
+        ],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.strip() or None
+
+
+def run_checked(
+    cmd: list[str], *, capture_output: bool = False, text: bool = True
+) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=capture_output, text=text, check=True)
     except FileNotFoundError as exc:
@@ -297,7 +339,9 @@ def deepest_managed_root(cwd: Path, registry: dict) -> Path | None:
     return max(matches, key=lambda item: len(item.parts))
 
 
-def resolve_root(args: argparse.Namespace, cwd: Path, registry: dict) -> tuple[Path, bool]:
+def resolve_root(
+    args: argparse.Namespace, cwd: Path, registry: dict
+) -> tuple[Path, bool]:
     if getattr(args, "shared_root", None):
         return canonical_path(args.shared_root), True
     if getattr(args, "root", None):
@@ -432,9 +476,16 @@ def ensure_docker_started() -> None:
         return
     if sys.platform == "darwin":
         try:
-            subprocess.run(["open", "-a", "Docker"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                ["open", "-a", "Docker"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         except FileNotFoundError as exc:
-            raise OsicError("Docker Desktop is not installed or `open` is unavailable.") from exc
+            raise OsicError(
+                "Docker Desktop is not installed or `open` is unavailable."
+            ) from exc
         wait_for_docker()
         return
     raise OsicError("Docker is not running.")
@@ -455,7 +506,12 @@ def ensure_xquartz() -> None:
     if not xquartz_app.exists():
         raise OsicError("XQuartz is required for GUI tools but is not installed.")
 
-    subprocess.run(["open", "-a", "XQuartz"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(
+        ["open", "-a", "XQuartz"],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     time.sleep(1)
 
     defaults = subprocess.run(
@@ -465,11 +521,18 @@ def ensure_xquartz() -> None:
         check=False,
     )
     if defaults.returncode == 0 and defaults.stdout.strip() == "0":
-        raise OsicError("XQuartz indirect OpenGL is disabled. Enable it and restart XQuartz.")
+        raise OsicError(
+            "XQuartz indirect OpenGL is disabled. Enable it and restart XQuartz."
+        )
 
     xhost = xhost_path()
     if xhost:
-        subprocess.run([xhost, "+localhost"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            [xhost, "+localhost"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 def should_use_tty() -> bool:
@@ -538,8 +601,10 @@ def docker_exec_args(
     return cmd
 
 
-def entry_for_root(root: Path, shared_root: bool) -> dict:
-    image = docker_image(load_config())
+def entry_for_root(
+    root: Path, shared_root: bool, registry_entry: dict, args: argparse.Namespace
+) -> dict:
+    image = docker_image(load_config(), registry_entry, args)
     fallback, warning = ensure_fallback(root)
     return {
         "root": str(root),
@@ -555,14 +620,14 @@ def ensure_project(args: argparse.Namespace, cwd: Path) -> dict:
     registry = load_registry()
     root, shared_root = resolve_root(args, cwd, registry)
     entry = registry.get(str(root), {})
-    merged = entry_for_root(root, shared_root)
-    merged.update({k: v for k, v in entry.items() if k not in {"warning"}})
-    merged["root"] = str(root)
-    merged["shared_root"] = shared_root
-    merged["container_name"] = container_name(root)
+    merged = entry_for_root(root, shared_root, entry, args)
+
+    # Do not overwrite with registry entry blindly, entry_for_root has the fully resolved state.
     merged["container_cwd"] = container_cwd(root, cwd)
     merged["container_fallback"] = (
-        f"{STATE_MOUNT}/{FALLBACK_DIR}/{Path(merged['fallback_path']).name}" if merged.get("fallback_path") else ""
+        f"{STATE_MOUNT}/{FALLBACK_DIR}/{Path(merged['fallback_path']).name}"
+        if merged.get("fallback_path")
+        else ""
     )
     return merged
 
@@ -584,6 +649,16 @@ def ensure_container(entry: dict) -> None:
 
     name = entry["container_name"]
     status = docker_container_status(name)
+
+    if status != "missing" and status != "docker-unavailable":
+        existing_image = docker_container_image(name)
+        if existing_image and existing_image != entry["image"]:
+            print(
+                f"info: recreating container {name} to switch image to {entry['image']}"
+            )
+            run_checked(["docker", "rm", "-f", name], capture_output=True)
+            status = "missing"
+
     if status.startswith("Up "):
         save_entry(entry)
         return
@@ -637,7 +712,9 @@ def print_doctor(entry: dict) -> int:
     if entry.get("warning"):
         print(f"warning: {entry['warning']}")
     if sys.platform == "darwin":
-        print(f"xquartz installed: {'yes' if Path('/Applications/Utilities/XQuartz.app').exists() else 'no'}")
+        print(
+            f"xquartz installed: {'yes' if Path('/Applications/Utilities/XQuartz.app').exists() else 'no'}"
+        )
         print(f"xhost available: {'yes' if bool(xhost_path()) else 'no'}")
     return 0
 
@@ -692,21 +769,21 @@ def cmd_ps(args: argparse.Namespace) -> int:
 def activation_lines(entry: dict) -> list[str]:
     shim_path = str(SHIMS_DIR)
     shell_lines = [
-        f"export OSIC_ACTIVE=1",
+        "export OSIC_ACTIVE=1",
         f"export OSIC_ROOT={shell_quote(entry['root'])}",
         f"export OSIC_CONTAINER={shell_quote(entry['container_name'])}",
         f"export OSIC_SHARED_ROOT={shell_quote('1' if entry['shared_root'] else '0')}",
         f"export OSIC_STATE_DIR={shell_quote(str(state_dir()))}",
         f"export OSIC_SHIMS_DIR={shell_quote(shim_path)}",
-        "if [ -z \"${OSIC_ORIGINAL_PATH:-}\" ]; then export OSIC_ORIGINAL_PATH=\"$PATH\"; fi",
-        "export PATH=\"$OSIC_SHIMS_DIR:$PATH\"",
+        'if [ -z "${OSIC_ORIGINAL_PATH:-}" ]; then export OSIC_ORIGINAL_PATH="$PATH"; fi',
+        'export PATH="$OSIC_SHIMS_DIR:$PATH"',
         "osic() {",
-        "  if [ \"$1\" = \"deactivate\" ]; then",
+        '  if [ "$1" = "deactivate" ]; then',
         "    shift",
-        f"    eval \"$(command {shell_quote(str(OSIC_BIN))} __deactivate_env \"$@\")\"",
+        f'    eval "$(command {shell_quote(str(OSIC_BIN))} __deactivate_env "$@")"',
         "    return",
         "  fi",
-        f"  command {shell_quote(str(OSIC_BIN))} \"$@\"",
+        f'  command {shell_quote(str(OSIC_BIN))} "$@"',
         "}",
         "hash -r 2>/dev/null || true",
     ]
@@ -723,7 +800,7 @@ def cmd_activate(args: argparse.Namespace) -> int:
 def cmd__deactivate_env(args: argparse.Namespace) -> int:
     del args
     lines = [
-        "if [ -n \"${OSIC_ORIGINAL_PATH:-}\" ]; then export PATH=\"$OSIC_ORIGINAL_PATH\"; fi",
+        'if [ -n "${OSIC_ORIGINAL_PATH:-}" ]; then export PATH="$OSIC_ORIGINAL_PATH"; fi',
         "unset OSIC_ACTIVE OSIC_ROOT OSIC_CONTAINER OSIC_SHARED_ROOT OSIC_STATE_DIR OSIC_ORIGINAL_PATH OSIC_SHIMS_DIR",
         "unset -f osic 2>/dev/null || true",
         "hash -r 2>/dev/null || true",
@@ -778,12 +855,12 @@ def cmd_term(args: argparse.Namespace) -> int:
 
     command = f"cd {shell_quote(str(Path.cwd()))} && exec {shell_quote(str(OSIC_BIN))} enter {root_arg}"
     osa = textwrap.dedent(
-        f'''\
+        f"""\
         tell application "Terminal"
           activate
           do script {json.dumps(command)}
         end tell
-        '''
+        """
     )
     return subprocess.run(["osascript", "-e", osa], check=False).returncode
 
@@ -831,7 +908,9 @@ def cmd_shim(args: argparse.Namespace) -> int:
     return subprocess.run(cmd, check=False).returncode
 
 
-def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
+def build_parser(
+    include_internal: bool = False,
+) -> tuple[argparse.ArgumentParser, dict[str, argparse.ArgumentParser]]:
     parser = argparse.ArgumentParser(
         prog="osic",
         description="Host-native wrapper for IIC-OSIC-TOOLS on macOS.",
@@ -851,7 +930,11 @@ def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParse
     ) -> argparse.ArgumentParser:
         cmd_parser = subparsers.add_parser(
             name,
-            help=argparse.SUPPRESS if hidden else (help_text or COMMAND_HELP.get(name, "")),
+            help=(
+                argparse.SUPPRESS
+                if hidden
+                else (help_text or COMMAND_HELP.get(name, ""))
+            ),
             description=description or COMMAND_HELP.get(name, ""),
             epilog=epilog or COMMAND_EPILOG.get(name),
             formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -862,6 +945,14 @@ def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParse
     def add_root_options(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument("--root", help=ROOT_HELP)
         subparser.add_argument("--shared-root", help=SHARED_ROOT_HELP)
+        subparser.add_argument(
+            "--image",
+            help="Override the container image to use (e.g., hpretl/iic-osic-tools:2025.07). Can also be set via OSIC_IMAGE environment variable.",
+        )
+        subparser.add_argument(
+            "--tag",
+            help="Override just the image tag to use (e.g., 2025.07). Can also be set via OSIC_TAG environment variable.",
+        )
 
     doctor = add_command("doctor")
     add_root_options(doctor)
@@ -873,7 +964,9 @@ def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParse
 
     down = add_command("down")
     add_root_options(down)
-    down.add_argument("--all", action="store_true", help="Stop every managed project container.")
+    down.add_argument(
+        "--all", action="store_true", help="Stop every managed project container."
+    )
     down.set_defaults(func=cmd_down)
 
     ps = add_command("ps")
@@ -899,16 +992,28 @@ def build_parser(include_internal: bool = False) -> tuple[argparse.ArgumentParse
     term.set_defaults(func=cmd_term)
 
     help_cmd = add_command("help")
-    help_cmd.add_argument("topic", nargs="?", choices=COMMAND_ORDER, help="Command to describe.")
+    help_cmd.add_argument(
+        "topic", nargs="?", choices=COMMAND_ORDER, help="Command to describe."
+    )
     help_cmd.set_defaults(func=cmd_help)
 
     man_cmd = add_command("man")
-    man_cmd.add_argument("--path", action="store_true", help="Print the bundled man page path instead of opening it.")
+    man_cmd.add_argument(
+        "--path",
+        action="store_true",
+        help="Print the bundled man page path instead of opening it.",
+    )
     man_cmd.set_defaults(func=cmd_man)
 
     completion = add_command("completion")
-    completion.add_argument("shell", choices=("bash", "zsh"), help="Shell completion format to print.")
-    completion.add_argument("--path", action="store_true", help="Print the completion file path instead of its contents.")
+    completion.add_argument(
+        "shell", choices=("bash", "zsh"), help="Shell completion format to print."
+    )
+    completion.add_argument(
+        "--path",
+        action="store_true",
+        help="Print the completion file path instead of its contents.",
+    )
     completion.set_defaults(func=cmd_completion)
 
     if include_internal:
