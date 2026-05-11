@@ -1,4 +1,4 @@
-# osic-wrapper requirements and decisions
+# osic-tools-wrapper requirements and decisions
 
 This file captures the non-obvious requirements and product decisions that came out of the design conversation, so the repo can be reopened later without depending on chat history.
 

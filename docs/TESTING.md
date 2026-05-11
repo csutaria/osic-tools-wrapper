@@ -1,4 +1,4 @@
-# Automated Testing for osic-wrapper
+# Automated Testing for osic-tools-wrapper
 
 The automated testing setup spans isolated Python logic verification to end-to-end integration with the underlying Docker environment. The `Makefile` at the repository root orchestrates both.
 

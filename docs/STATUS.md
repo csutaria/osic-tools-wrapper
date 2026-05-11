@@ -1,4 +1,4 @@
-# osic-wrapper status
+# osic-tools-wrapper status
 
 This document records both the intended workflow and the current implementation state of the wrapper.
 
